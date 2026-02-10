@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Momonga: Ender Strike</title>
+    <style>
+        * { box-sizing: border-box; touch-action: none; user-select: none; }
+        body { margin: 0; background: #000; color: #fff; font-family: 'Arial', sans-serif; overflow: hidden; }
+        
+        /* Экраны */
+        .screen { position: absolute; width: 100%; height: 100vh; display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+        
+        /* Загрузка Cigma */
+        #loading-screen { display: flex; background: #000; z-index: 1000; }
+        .cigma { font-size: 3.5rem; color: #8a2be2; letter-spacing: 10px; text-shadow: 0 0 20px #8a2be2; }
+        .for-lisa { color: #ff69b4; font-style: italic; margin-top: 10px; }
+
+        /* Интро */
+        #intro-screen { display: none; background: #000; z-index: 900; padding: 20px; }
+        #intro-img { max-width: 90%; max-height: 60%; border: 3px solid #8a2be2; border-radius: 15px; margin-bottom: 20px; }
+
+        /* Игровой мир (Эндер мир) */
+        #game-screen { 
+            display: none;
+            background: radial-gradient(circle at center, #1a0033 0%, #05000a 100%);
+            overflow: hidden;
+        }
+        /* Частицы Края */
+        .particle { position: absolute; width: 2px; height: 2px; background: #ff00ff; border-radius: 50%; pointer-events: none; }
+
+        /* Момонга */
+        #momonga { 
+            position: absolute; width: 80px; height: 80px; 
+            background: url('https://avatars.mds.yandex.net/i?id=e6b3f05f0be5bac745b5f53c1d0ab1fc_l-5221134-images-thumbs&n=13') no-repeat center center;
+            background-size: contain; z-index: 100;
+        }
+
+        /* Управление (Brawl Stars Style) */
+        #joystick-container { position: absolute; bottom: 50px; left: 50px; width: 120px; height: 120px; background: rgba(255,255,255,0.1); border-radius: 50%; z-index: 1000; }
+        #joystick-stick { position: absolute; top: 35px; left: 35px; width: 50px; height: 50px; background: rgba(255,255,255,0.5); border-radius: 50%; }
+        #attack-btn { position: absolute; bottom: 60px; right: 50px; width: 80px; height: 80px; background: rgba(255,0,0,0.4); border: 4px solid rgba(255,0,0,0.6); border-radius: 50%; z-index: 1000; display: flex; align-items: center; justify-content: center; font-size: 30px; }
+
+        /* Объекты */
+        .alien { position: absolute; font-size: 40px; z-index: 80; filter: drop-shadow(0 0 10px #f0f); }
+        .laser { position: absolute; width: 10px; height: 10px; background: #8a2be2; border-radius: 50%; box-shadow: 0 0 15px #f0f; z-index: 90; }
+        .chest { position: absolute; font-size: 40px; z-index: 85; animation: bounce 0.5s infinite alternate; }
+        @keyframes bounce { from { transform: scale(1); } to { transform: scale(1.2); } }
+
+        .ui { position: absolute; top: 10px; width: 100%; display: flex; justify-content: space-around; z-index: 200; font-size: 1.2rem; text-shadow: 2px 2px #000; color: #ff69b4; }
+    </style>
+</head>
+<body>
+
+    <div id="loading-screen" class="screen">
+        <div class="cigma">CIGMA</div>
+        <div class="for-lisa">specially for Lisa's</div>
+    </div>
+
+    <div id="intro-screen" class="screen">
+        <img id="intro-img" src="" alt="intro">
+        <p id="intro-text" style="font-size: 1.5rem;"></p>
+    </div>
+
+    <div id="game-screen" class="screen">
+        <div class="ui">
+            <div>ОЧКИ: <span id="score">0</span></div>
+            <div>HP: <span id="hp">100</span>%</div>
+        </div>
+        <div id="momonga"></div>
+        
+        <div id="joystick-container">
+            <div id="joystick-stick"></div>
+        </div>
+        <div id="attack-btn">🔥</div>
+    </div>
+
+    <script>
+        const screens = {
+            loading: document.getElementById('loading-screen'),
+            intro: document.getElementById('intro-screen'),
+            game: document.getElementById('game-screen')
+        };
+        const introImg = document.getElementById('intro-img');
+        const introText = document.getElementById('intro-text');
+        const player = document.getElementById('momonga');
+        
+        let score = 0, hp = 100, gameActive = false;
+        let pX = window.innerWidth / 2, pY = window.innerHeight / 2;
+        let joyX = 0, joyY = 0;
+
+        const story = [
+            { img: 'https://avatars.mds.yandex.net/get-altay/235931/2a0000015e981b37f4785acdbf627bf93323/orig', text: 'Момонга зашел в Пятёрочку за припасами...' },
+            { img: 'https://avatars.mds.yandex.net/get-altay/13917922/2a00000191d67797bafba4660cb5b7e7e029/XXL_height', text: 'Но реальность начала искажаться прямо внутри...' },
+            { img: 'https://avatars.mds.yandex.net/i?id=5af68ae3b75c64bc6bdaddac8be2e2ed6154e0fb-4271677-images-thumbs&n=13', text: 'Он провалился в Эндер-мир! Инопланетяне повсюду!' }
+        ];
+
+        // 1. Старт загрузки
+        setTimeout(() => {
+            screens.loading.style.display = 'none';
+            showIntro(0);
+        }, 3000);
+
+        function showIntro(step) {
+            screens.intro.style.display = 'flex';
+            if(step < story.length) {
+                introImg.src = story[step].img;
+                introText.innerText = story[step].text;
+                setTimeout(() => showIntro(step + 1), 3000);
+            } else {
+                startAction();
+            }
+        }
+
+        function startAction() {
+            screens.intro.style.display = 'none';
+            screens.game.style.display = 'block';
+            gameActive = true;
+            createParticles();
+            gameLoop();
+        }
+
+        // --- УПРАВЛЕНИЕ ДЖОЙСТИКОМ ---
+        const jContainer = document.getElementById('joystick-container');
+        const jStick = document.getElementById('joystick-stick');
+
+        jContainer.addEventListener('touchstart', (e) => handleJoy(e));
+        jContainer.addEventListener('touchmove', (e) => { handleJoy(e); e.preventDefault(); });
+        jContainer.addEventListener('touchend', () => {
+            jStick.style.top = '35px'; jStick.style.left = '35px';
+            joyX = 0; joyY = 0;
+        });
+
+        function handleJoy(e) {
+            const rect = jContainer.getBoundingClientRect();
+            const touch = e.touches[0];
+            const centerX = rect.left + rect.width/2;
+            const centerY = rect.top + rect.height/2;
+            let dx = touch.clientX - centerX;
+            let dy = touch.clientY - centerY;
+            const dist = Math.min(60, Math.sqrt(dx*dx + dy*dy));
+            const angle = Math.atan2(dy, dx);
+            
+            joyX = Math.cos(angle) * (dist / 60);
+            joyY = Math.sin(angle) * (dist / 60);
+
+            jStick.style.left = (35 + Math.cos(angle) * dist) + 'px';
+            jStick.style.top = (35 + Math.sin(angle) * dist) + 'px';
+        }
+
+        // --- КНОПКА АТАКИ ---
+        document.getElementById('attack-btn').addEventListener('touchstart', () => shoot());
+
+        function shoot() {
+            if(!gameActive) return;
+            const laser = document.createElement('div');
+            laser.className = 'laser';
+            laser.style.left = (pX + 35) + 'px';
+            laser.style.top = (pY + 35) + 'px';
+            screens.game.appendChild(laser);
+
+            // Стреляем вверх
+            let lY = pY;
+            let lInt = setInterval(() => {
+                lY -= 15;
+                laser.style.top = lY + 'px';
+                if(lY < -20) { clearInterval(lInt); laser.remove(); }
+                
+                document.querySelectorAll('.alien').forEach(a => {
+                    if(isCollide(laser, a)) {
+                        a.remove(); laser.remove(); clearInterval(lInt);
+                        score += 20; document.getElementById('score').innerText = score;
+                    }
+                });
+            }, 20);
+        }
+
+        // --- ГЕЙМПЛЕЙ ---
+        function gameLoop() {
+            if(!gameActive) return;
+
+            // Движение Момонги
+            pX += joyX * 7;
+            pY += joyY * 7;
+            
+            // Ограничения экрана
+            pX = Math.max(0, Math.min(window.innerWidth - 80, pX));
+            pY = Math.max(0, Math.min(window.innerHeight - 80, pY));
+            
+            player.style.left = pX + 'px';
+            player.style.top = pY + 'px';
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        function spawnEnemy() {
+            if(!gameActive) return;
+            const alien = document.createElement('div');
+            alien.className = 'alien';
+            alien.innerHTML = '👾';
+            alien.style.left = Math.random() * (window.innerWidth - 50) + 'px';
+            alien.style.top = '-50px';
+            screens.game.appendChild(alien);
+
+            let aY = -50;
+            let aInt = setInterval(() => {
+                aY += 3;
+                alien.style.top = aY + 'px';
+                if(isCollide(player, alien)) {
+                    hp -= 20; document.getElementById('hp').innerText = hp;
+                    alien.remove(); clearInterval(aInt);
+                    if(hp <= 0) location.reload();
+                }
+                if(aY > window.innerHeight) { clearInterval(aInt); alien.remove(); }
+            }, 20);
+        }
+
+        function spawnChest() {
+            if(!gameActive || Math.random() > 0.45) return;
+            const chest = document.createElement('div');
+            chest.className = 'chest';
+            chest.innerHTML = '🎁';
+            chest.style.left = Math.random() * (window.innerWidth - 50) + 'px';
+            chest.style.top = '-50px';
+            screens.game.appendChild(chest);
+
+            let cY = -50;
+            let cInt = setInterval(() => {
+                cY += 2;
+                chest.style.top = cY + 'px';
+                if(isCollide(player, chest)) {
+                    const food = Math.random() > 0.2 ? '🍎' : '✨🍏';
+                    hp = Math.min(100, hp + (food === '✨🍏' ? 50 : 15));
+                    document.getElementById('hp').innerText = hp;
+                    chest.remove(); clearInterval(cInt);
+                }
+                if(cY > window.innerHeight) { clearInterval(cInt); chest.remove(); }
+            }, 20);
+        }
+
+        function createParticles() {
+            for(let i=0; i<30; i++) {
+                const p = document.createElement('div');
+                p.className = 'particle';
+                p.style.left = Math.random()*100 + '%';
+                p.style.top = Math.random()*100 + '%';
+                screens.game.appendChild(p);
+            }
+        }
+
+        function isCollide(a, b) {
+            let aR = a.getBoundingClientRect();
+            let bR = b.getBoundingClientRect();
+            return !(aR.top > bR.bottom || aR.bottom < bR.top || aR.right < bR.left || aR.left > bR.right);
+        }
+
+        setInterval(spawnEnemy, 1500);
+        setInterval(spawnChest, 4000);
+
+    </script>
+</body>
+</html>
